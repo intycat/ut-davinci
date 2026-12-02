@@ -1,0 +1,15 @@
+# Point vndservicemanager at /system/bin/servicemanager.
+#
+# The stock /vendor/bin/vndservicemanager CHECK-fails when there is no
+# selinuxfs. This port boots with selinux=0 (AppArmor is the only LSM), so the
+# vendor binary never serves /dev/vndbinder and every vendor binder service
+# (graphics composer, sensors, ...) is unreachable.
+#
+# Additive relative to the vendor image: this file replaces the identical
+# service definition from /vendor/etc/init/, same approach as laurel_sprout.
+service vndservicemanager /system/bin/servicemanager /dev/vndbinder
+    class core
+    user system
+    group system readproc
+    writepid /dev/cpuset/system-background/tasks
+    shutdown critical
