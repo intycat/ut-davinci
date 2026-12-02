@@ -50,10 +50,9 @@ deviceinfo_flash_offset_dtb="0x01f00000"
 deviceinfo_bootimg_os_version="11.0.0"
 deviceinfo_bootimg_os_patch_level="2021-06"
 
-# boot = 128 MiB (проверено на устройстве: /dev/sde48). Задаём размер, чтобы
-# build tools допадили образ и добавили AVB-footer без ключа (algorithm NONE),
-# как это делает gauguin. Сама подпись не нужна: vbmeta прошивается с
-# выключенной верификацией (flags=3; сейчас на устройстве уже лежит такой
-# vbmeta от Droidian). При установке с чистого стока vbmeta.img нужно прошить
-# отдельно (см. README, раздел «Установка»).
-deviceinfo_bootimg_partition_size="134217728"
+# deviceinfo_bootimg_partition_size намеренно НЕ задан — как у laurel_sprout.
+# Тогда build tools не вызывают avbtool и не добавляют AVB-footer: boot.img
+# остаётся маленьким и неподписанным. Проверку AVB выключает отдельно
+# прошитый vbmeta.img (--flags 3), сейчас на устройстве уже лежит такой от
+# Droidian. При установке с чистого стока vbmeta.img нужно прошить первым
+# (см. README, раздел «Установка»).
