@@ -36,6 +36,20 @@
 Скрипт создаёт ветку `ut-halium-11` с 8 патчами и `halium.config`.
 CI передаёт её в build tools через `UT_KERNEL_SOURCE=file://.../kernel-src`.
 
+## Запуск CI
+
+Репозиторий ещё не создан на GitHub. Один раз:
+
+```sh
+# создать на github.com пустой репозиторий intycat/ut-davinci (без README)
+git remote add origin git@github.com:intycat/ut-davinci.git
+git push -u origin master
+```
+
+Дальше: Actions → `build` → Run workflow. Без `full` — только ядро,
+`boot.img`, `dtbo.img`, `vbmeta.img`. С `full` — плюс `system.img`.
+Артефакт называется `ut-davinci-images`.
+
 ## Артефакты
 
 | Файл | Куда | Обязателен |

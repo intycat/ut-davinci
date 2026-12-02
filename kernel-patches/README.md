@@ -1,8 +1,9 @@
 # Патчи ядра для Ubuntu Touch на davinci
 
 База: `LineageOS/android_kernel_xiaomi_sm6150`, ветка `lineage-23.2`
-(4.14.357-openela). Именно это дерево использует Droidian-порт, поэтому
-патчи проверены на нём: `git am` проходит чисто для всех 8.
+(4.14.357-openela). Проверено на чистом `git clone --depth 1` этой ветки:
+`./apply.sh` (он же вызывается из `scripts/prepare-kernel.sh`) применяет все
+8 патчей через `git am` без конфликтов.
 
 ## Серия
 
@@ -50,4 +51,8 @@ git clone --depth 1 -b lineage-23.2 \
 ./apply.sh android_kernel_xiaomi_sm6150
 ```
 
-В CI это делает шаг перед `./build.sh` (см. `../device/`).
+`scripts/prepare-kernel.sh` делает это и добавляет
+`arch/arm64/configs/halium.config`. После этого проверен мерж
+`vendor/sdmsteppe-perf_defconfig vendor/davinci.config halium.config`:
+AppArmor включается, `CONFIG_LSM` идёт с apparmor перед selinux,
+`STATIC_USERMODEHELPER` выключен.
