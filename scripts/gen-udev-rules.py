@@ -83,6 +83,12 @@ ANDROID_AIDS = {
     "nobody": 9999,
 }
 
+# Android-only user names (media, bluetooth, nfc, usb, wifi, gps, uhid, ...)
+# do not exist in the Ubuntu Touch rootfs, and udev leaves the owner unchanged
+# when the name does not resolve. Access is granted through the group, so make
+# the fallback explicit instead of relying on the log-and-continue path.
+ANDROID_USERS = {"root", "system", "radio"}
+
 RULE_RE = re.compile(r"^(/dev/\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*$")
 
 
@@ -108,6 +114,7 @@ def parse(path, order, rules, stats):
                 stats["slashy"] += 1
                 continue
             group = ANDROID_AIDS.get(group, group)
+            owner = owner if owner in ANDROID_USERS else "root"
             rules[kernel] = (order[0], mode, owner, group)
             order[0] += 1
 
@@ -141,6 +148,10 @@ def main():
             "#   1021 gps       1024 mtp       1026 drmrpc    1027 nfc\n"
             "#   3002 net_bt    3003 inet      3004 net_raw   3005 net_admin\n"
             "#   3011 uhid      9997 everybody\n"
+            "#\n"
+            "# Owners are limited to the Android users the rootfs carries (root,\n"
+            "# system, radio); anything else becomes root, since access is granted\n"
+            "# through the group.\n"
             "#\n"
             f"# Dropped {stats['slashy']} rules whose /dev path has a directory\n"
             "# component (udev matches sysnames, not paths).\n"
