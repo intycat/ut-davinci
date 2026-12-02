@@ -1,0 +1,82 @@
+From eb5b31bc4b0355a226b6211bc33660f4cb8ed5fd Mon Sep 17 00:00:00 2001
+From: John Johansen <john.johansen@canonical.com>
+Date: Sun, 7 Jun 2020 04:10:33 -0700
+Subject: [PATCH] UPSTREAM: apparmor: Fix memory leak of profile proxy
+
+When the proxy isn't replaced and the profile is removed, the proxy
+is being leaked resulting in a kmemleak check message.
+
+Make sure to cleanup the profile's embedded label which will result
+on the proxy being properly freed.
+
+Fixes: 637f688dc3dc ("apparmor: switch from profiles to using labels on contexts")
+Signed-off-by: John Johansen <john.johansen@canonical.com>
+(cherry picked from commit 7a8deda17950f425f9560172aa80fbb1fb27ebc7)
+Signed-off-by: Josh Law <objecting@objecting.org>
+---
+ security/apparmor/include/label.h |  1 +
+ security/apparmor/label.c         | 19 +++++++------------
+ 2 files changed, 8 insertions(+), 12 deletions(-)
+
+diff --git a/security/apparmor/include/label.h b/security/apparmor/include/label.h
+index d871e7ff0952..07502e3e03c7 100644
+--- a/security/apparmor/include/label.h
++++ b/security/apparmor/include/label.h
+@@ -279,6 +279,7 @@ void aa_labelset_destroy(struct aa_labelset *ls);
+ void aa_labelset_init(struct aa_labelset *ls);
+ void __aa_labelset_update_subtree(struct aa_ns *ns);
+ 
++void aa_label_destroy(struct aa_label *label);
+ void aa_label_free(struct aa_label *label);
+ void aa_label_kref(struct kref *kref);
+ bool aa_label_init(struct aa_label *label, int size);
+diff --git a/security/apparmor/label.c b/security/apparmor/label.c
+index d3ec605342d3..e7777f4ebcaa 100644
+--- a/security/apparmor/label.c
++++ b/security/apparmor/label.c
+@@ -313,10 +313,8 @@ int aa_vec_unique(struct aa_profile **vec, int n, int flags)
+ }
+ 
+ 
+-static void label_destroy(struct aa_label *label)
++void aa_label_destroy(struct aa_label *label)
+ {
+-	struct aa_label *tmp;
+-
+ 	AA_BUG(!label);
+ 
+ 	if (!label_isprofile(label)) {
+@@ -332,16 +330,13 @@ static void label_destroy(struct aa_label *label)
+ 		}
+ 	}
+ 
+-	if (rcu_dereference_protected(label->proxy->label, true) == label)
+-		rcu_assign_pointer(label->proxy->label, NULL);
+-
++	if (label->proxy) {
++		if (rcu_dereference_protected(label->proxy->label, true) == label)
++			rcu_assign_pointer(label->proxy->label, NULL);
++		aa_put_proxy(label->proxy);
++	}
+ 	aa_free_secid(label->secid);
+ 
+-	tmp = rcu_dereference_protected(label->proxy->label, true);
+-	if (tmp == label)
+-		rcu_assign_pointer(label->proxy->label, NULL);
+-
+-	aa_put_proxy(label->proxy);
+ 	label->proxy = (struct aa_proxy *) PROXY_POISON + 1;
+ }
+ 
+@@ -350,7 +345,7 @@ void aa_label_free(struct aa_label *label)
+ 	if (!label)
+ 		return;
+ 
+-	label_destroy(label);
++	aa_label_destroy(label);
+ 	kfree(label);
+ }
+ 
+-- 
+GitLab
+

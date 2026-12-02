@@ -1,0 +1,78 @@
+From 7aff2060e2a2fb9d19dcc170df95ddfd12b1a26a Mon Sep 17 00:00:00 2001
+From: Nikhil Samant <nikhilsamant4@hotmail.com>
+Date: Sat, 29 Aug 2026 20:49:39 +0530
+Subject: [PATCH] usb: gadget: f_mtp: survive a second configfs setup of the
+ MTP function
+
+mtp_device is a single static miscdevice and __mtp_setup() must run once.
+On Halium the host distro brings up the configfs gadget before the
+Android container, so init's "mkdir .../functions/mtp.gs0" reaches
+__mtp_setup() a second time. misc_register() re-initialises misc->list in
+place, unlinking the live node, then fails on the duplicate sysfs name
+before re-adding it, corrupting misc_list so the next misc_register()
+anywhere BUGs in __list_add_valid().
+
+Bail out with -EBUSY before misc_register() when _mtp_dev is already set,
+and in alloc_inst_mtp_ptp() fail the PTP path with -ENODEV instead of
+dereferencing the NULL _mtp_dev.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+---
+ drivers/usb/gadget/function/f_mtp.c | 33 ++++++++++++++++++++++++++++-
+ 1 file changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/usb/gadget/function/f_mtp.c b/drivers/usb/gadget/function/f_mtp.c
+index 34928a0a00df..514d3bf6ee33 100644
+--- a/drivers/usb/gadget/function/f_mtp.c
++++ b/drivers/usb/gadget/function/f_mtp.c
+@@ -1678,6 +1678,23 @@ static int __mtp_setup(struct mtp_instance *fi_mtp)
+ 	struct mtp_dev *dev;
+ 	int ret;
+ 
++	/*
++	 * mtp_device is a single static miscdevice, so this must only ever run
++	 * once. On Halium the host distro brings up the configfs gadget before
++	 * the Android container starts, so init's "mkdir .../functions/mtp.gs0"
++	 * lands here a second time. That used to be fatal: misc_register()
++	 * begins with INIT_LIST_HEAD(&misc->list), which unlinks the live
++	 * mtp_device from misc_list in place, and then fails on the duplicate
++	 * sysfs name before re-adding it -- leaving misc_list corrupted so the
++	 * *next* misc_register() in the kernel BUGs in __list_add_valid().
++	 * Bail out before touching misc_register(), and leave _mtp_dev pointing
++	 * at the device that is actually registered.
++	 */
++	if (_mtp_dev) {
++		pr_err("mtp: device already set up\n");
++		return -EBUSY;
++	}
++
+ 	dev = kzalloc(sizeof(*dev), GFP_KERNEL);
+ 
+ 	if (fi_mtp != NULL)
+@@ -1823,8 +1840,22 @@ struct usb_function_instance *alloc_inst_mtp_ptp(bool mtp_config)
+ 			pr_err("Error setting MTP\n");
+ 			return ERR_PTR(ret);
+ 		}
+-	} else
++	} else {
++		/*
++		 * PTP shares the MTP device. __mtp_setup() sets _mtp_dev to
++		 * NULL when it fails, so if the MTP function instance could
++		 * not be created (e.g. mtp.gs0 already exists and mkdir
++		 * returned -EBUSY) _mtp_dev is NULL here. Dereferencing it
++		 * below in mutex_init(&fi_mtp->dev->read_mutex) panics the
++		 * kernel. Fail the configfs mkdir gracefully instead.
++		 */
+ 		fi_mtp->dev = _mtp_dev;
++		if (!fi_mtp->dev) {
++			kfree(fi_mtp);
++			pr_err("PTP: no MTP device, create the MTP function first\n");
++			return ERR_PTR(-ENODEV);
++		}
++	}
+ 
+ 	config_group_init_type_name(&fi_mtp->func_inst.group,
+ 					"", &mtp_func_type);
+-- 
+GitLab
+

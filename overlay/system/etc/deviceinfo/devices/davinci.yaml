@@ -1,0 +1,28 @@
+# Device config for Xiaomi Mi 9T / Redmi K20 (davinci), read by libdeviceinfo.
+# ro.product.device inside the container is the GSI name (halium_arm64); the
+# real codename is in ro.product.vendor.device, so both are listed.
+DAVINCI:
+  Names:
+    - davinci
+    - DAVINCI
+    - halium_arm64
+    - Mi 9T
+    - Redmi K20
+    - Xiaomi Mi 9T
+
+  PrettyName: Xiaomi Mi 9T / Redmi K20
+  DeviceType: phone
+  # 1080x2340 panel; same value as the old Halium davinci port (davinci.conf).
+  GridUnit: 21
+  SupportedOrientations:
+    - Portrait
+    - InvertedPortrait
+    - Landscape
+    - InvertedLandscape
+
+  # Android 11 vendor: no /dev/socket/rild, ofono must use the binder plugin.
+  OfonoPlugin: binder
+  OfonoImplementsIms: true
+  FilesystemEncryption: true
+
+  # Mi 9T / Redmi K20 have a pop-up selfie camera: no display cutout.

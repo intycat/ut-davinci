@@ -1,0 +1,186 @@
+From e1db02846915bb5a362873a88149d8f80f0c528a Mon Sep 17 00:00:00 2001
+From: Nikhil Samant <nikhilsamant4@hotmail.com>
+Date: Sat, 29 Aug 2026 23:53:56 +0530
+Subject: [PATCH] kernel: backport pidfd support to 4.14 for Ubuntu Touch
+
+Ubuntu Touch's systemd and Qt's QProcess both rely on pidfds. Backport
+the missing 4.14 pieces:
+
+  - pidfd_get_pid(), the P_PIDFD waitid type and the matching exit.c /
+    pid.c plumbing.
+
+  - Drop the 5.2-only requirement that *parent_tidptr be zero when
+    CLONE_PIDFD is set. copy_process() rejected the clone with -EINVAL
+    unless the caller had pre-zeroed that int; 5.2 briefly enforced it so
+    the field could be reused later, and 5.3 dropped it again. Userspace
+    built against >=5.3 -- notably Qt's forkfd, which backs QProcess --
+    passes the address of an uninitialised fd variable, so the -EINVAL
+    made forkfd conclude the kernel has no CLONE_PIDFD and fall back to a
+    SIGCHLD path that never delivers on this tree: every
+    QProcess::waitForFinished() then burned its full timeout. The visible
+    symptom was lomiri-system-settings' language page freezing for 10s on
+    a `locale -a` call, leaving lightdm in a ~90s restart loop.
+
+pidfd_open() was unaffected because it never went through that check,
+which is why GLib child watches worked while Qt's did not.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+---
+ include/linux/pid.h       |  2 ++
+ include/uapi/linux/wait.h |  1 +
+ kernel/exit.c             | 12 +++++++++++-
+ kernel/fork.c             | 19 ++++++++++---------
+ kernel/pid.c              | 39 +++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 63 insertions(+), 10 deletions(-)
+
+diff --git a/include/linux/pid.h b/include/linux/pid.h
+index 88f976ba3cfb..0a5b94f74bdc 100644
+--- a/include/linux/pid.h
++++ b/include/linux/pid.h
+@@ -73,6 +73,8 @@ extern struct pid init_struct_pid;
+ 
+ extern const struct file_operations pidfd_fops;
+ 
++extern struct pid *pidfd_get_pid(unsigned int fd);
++
+ static inline struct pid *get_pid(struct pid *pid)
+ {
+ 	if (pid)
+diff --git a/include/uapi/linux/wait.h b/include/uapi/linux/wait.h
+index ac49a220cf2a..85b809fc9f11 100644
+--- a/include/uapi/linux/wait.h
++++ b/include/uapi/linux/wait.h
+@@ -17,6 +17,7 @@
+ #define P_ALL		0
+ #define P_PID		1
+ #define P_PGID		2
++#define P_PIDFD		3
+ 
+ 
+ #endif /* _UAPI_LINUX_WAIT_H */
+diff --git a/kernel/exit.c b/kernel/exit.c
+index 9899cedeac50..25df445224c5 100644
+--- a/kernel/exit.c
++++ b/kernel/exit.c
+@@ -1658,11 +1658,21 @@ static long kernel_waitid(int which, pid_t upid, struct waitid_info *infop,
+ 		if (upid <= 0)
+ 			return -EINVAL;
+ 		break;
++	case P_PIDFD:
++		type = PIDTYPE_PID;
++		if (upid < 0)
++			return -EINVAL;
++
++		pid = pidfd_get_pid(upid);
++		if (IS_ERR(pid))
++			return PTR_ERR(pid);
++		break;
+ 	default:
+ 		return -EINVAL;
+ 	}
+ 
+-	if (type < PIDTYPE_MAX)
++	/* P_PIDFD already resolved @pid above from the file descriptor. */
++	if (type < PIDTYPE_MAX && !pid)
+ 		pid = find_get_pid(upid);
+ 
+ 	wo.wo_type	= type;
+diff --git a/kernel/fork.c b/kernel/fork.c
+index e21a104628e7..bb43949bea89 100644
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -1743,8 +1743,6 @@ static __latent_entropy struct task_struct *copy_process(
+ 	}
+ 
+ 	if (clone_flags & CLONE_PIDFD) {
+-		int reserved;
+-
+ 		/*
+ 		 * - CLONE_PARENT_SETTID is useless for pidfds and also
+ 		 *   parent_tidptr is used to return pidfds.
+@@ -1757,14 +1755,17 @@ static __latent_entropy struct task_struct *copy_process(
+ 			return ERR_PTR(-EINVAL);
+ 
+ 		/*
+-		 * Verify that parent_tidptr is sane so we can potentially
+-		 * reuse it later.
++		 * Deliberately do NOT require *parent_tidptr to be zero.
++		 * Linux 5.2 briefly enforced that so the field could be
++		 * reused later, and 5.3 dropped it again because it
++		 * needlessly constrains callers.  Userspace built against
++		 * >=5.3 -- notably Qt's forkfd, which backs QProcess --
++		 * passes an uninitialised fd variable here.  Rejecting that
++		 * with -EINVAL makes forkfd conclude the kernel has no
++		 * CLONE_PIDFD and fall back to its SIGCHLD path, which never
++		 * delivers on this tree, so every QProcess::waitForFinished()
++		 * burns its full timeout instead of returning on child exit.
+ 		 */
+-		if (get_user(reserved, parent_tidptr))
+-			return ERR_PTR(-EFAULT);
+-
+-		if (reserved != 0)
+-			return ERR_PTR(-EINVAL);
+ 	}
+ 
+ 	retval = -ENOMEM;
+diff --git a/kernel/pid.c b/kernel/pid.c
+index 820430bb22c7..b5a2dacae072 100644
+--- a/kernel/pid.c
++++ b/kernel/pid.c
+@@ -39,6 +39,7 @@
+ #include <linux/proc_ns.h>
+ #include <linux/proc_fs.h>
+ #include <linux/anon_inodes.h>
++#include <linux/file.h>
+ #include <linux/sched/signal.h>
+ #include <linux/sched/task.h>
+ #include <linux/idr.h>
+@@ -442,6 +443,44 @@ struct pid *find_ge_pid(int nr, struct pid_namespace *ns)
+ 	return idr_get_next(&ns->idr, &nr);
+ }
+ 
++static struct pid *pidfd_pid(const struct file *file)
++{
++	if (file->f_op != &pidfd_fops)
++		return ERR_PTR(-EBADF);
++
++	return file->private_data;
++}
++
++/**
++ * pidfd_get_pid() - Retrieve the struct pid a pidfd refers to.
++ *
++ * @fd: a file descriptor that must be a pidfd
++ *
++ * Returns the struct pid with an extra reference taken, or an ERR_PTR.
++ * Needed by waitid()'s P_PIDFD support.
++ *
++ * Backported from upstream commit 3695eae5fee0 ("pidfd: add P_PIDFD to
++ * waitid()"). This tree already carried pidfd_open() without it, so glibc
++ * users such as GLib would probe pidfd_open(), succeed, then take the pidfd
++ * path and get -EINVAL back from waitid() -- breaking every GLib child watch.
++ */
++struct pid *pidfd_get_pid(unsigned int fd)
++{
++	struct fd f;
++	struct pid *pid;
++
++	f = fdget(fd);
++	if (!f.file)
++		return ERR_PTR(-EBADF);
++
++	pid = pidfd_pid(f.file);
++	if (!IS_ERR(pid))
++		get_pid(pid);
++
++	fdput(f);
++	return pid;
++}
++
+ /**
+  * pidfd_create() - Create a new pid file descriptor.
+  *
+-- 
+GitLab
+

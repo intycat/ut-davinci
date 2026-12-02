@@ -1,0 +1,99 @@
+From 4c556536a0d447672ed9bb5871078d84f8ef2a72 Mon Sep 17 00:00:00 2001
+From: Nikhil Samant <nikhilsamant4@hotmail.com>
+Date: Sat, 29 Aug 2026 17:23:50 +0530
+Subject: [PATCH] apparmor: give the "enabled" param an aaintbool type
+
+Backport the aaintbool kernel_param_ops so
+/sys/module/apparmor/parameters/enabled still shows Y/N rather than 1/0.
+libapparmor's aa_is_enabled() and LXC's AppArmor driver detection both
+scan that file for 'Y'; when it reads "1" LXC silently falls back to the
+"nop" driver and stops applying lxc.apparmor.profile.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+---
+ security/apparmor/lsm.c | 55 ++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 54 insertions(+), 1 deletion(-)
+
+diff --git a/security/apparmor/lsm.c b/security/apparmor/lsm.c
+index fe9a9fc365a2..e2aae544ab3b 100644
+--- a/security/apparmor/lsm.c
++++ b/security/apparmor/lsm.c
+@@ -816,6 +816,15 @@ static const struct kernel_param_ops param_ops_aabool = {
+ 	.get = param_get_aabool
+ };
+ 
++static int param_set_aaintbool(const char *val, const struct kernel_param *kp);
++static int param_get_aaintbool(char *buffer, const struct kernel_param *kp);
++#define param_check_aaintbool param_check_int
++static const struct kernel_param_ops param_ops_aaintbool = {
++	.flags = KERNEL_PARAM_OPS_FL_NOARG,
++	.set = param_set_aaintbool,
++	.get = param_get_aaintbool
++};
++
+ static int param_set_aauint(const char *val, const struct kernel_param *kp);
+ static int param_get_aauint(char *buffer, const struct kernel_param *kp);
+ #define param_check_aauint param_check_uint
+@@ -896,7 +905,7 @@ module_param_named(paranoid_load, aa_g_paranoid_load, aabool, S_IRUGO);
+ 
+ /* Boot time disable flag */
+ static int apparmor_enabled __lsm_ro_after_init = 1;
+-module_param_named(enabled, apparmor_enabled, int, 0444);
++module_param_named(enabled, apparmor_enabled, aaintbool, 0444);
+ 
+ static int __init apparmor_enabled_setup(char *str)
+ {
+@@ -946,6 +955,50 @@ static int param_get_aabool(char *buffer, const struct kernel_param *kp)
+ 	return param_get_bool(buffer, kp);
+ }
+ 
++/* Can only be set before AppArmor is initialized (i.e. on boot cmdline) */
++static int param_set_aaintbool(const char *val, const struct kernel_param *kp)
++{
++	struct kernel_param kp_local;
++	bool value;
++	int error;
++
++	if (apparmor_initialized)
++		return -EPERM;
++
++	/* Create local copy, with arg pointing to bool type. */
++	value = !!*((int *)kp->arg);
++	memcpy(&kp_local, kp, sizeof(kp_local));
++	kp_local.arg = &value;
++
++	error = param_set_bool(val, &kp_local);
++	if (!error)
++		*((int *)kp->arg) = *((bool *)kp_local.arg);
++	return error;
++}
++
++/*
++ * To avoid changing /sys/module/apparmor/parameters/enabled from Y/N to
++ * 1/0, this converts the "int" to a "bool" for the sake of the display.
++ *
++ * Userspace depends on the Y/N form: libapparmor's aa_is_enabled() and
++ * LXC's AppArmor driver detection both scan this file for 'Y'. When it
++ * reads "1", LXC falls back to the "nop" LSM driver and silently stops
++ * applying lxc.apparmor.profile, leaving containers confined by
++ * lxc-start's own profile.
++ */
++static int param_get_aaintbool(char *buffer, const struct kernel_param *kp)
++{
++	struct kernel_param kp_local;
++	bool value;
++
++	/* Create local copy, with arg pointing to bool type. */
++	value = !!*((int *)kp->arg);
++	memcpy(&kp_local, kp, sizeof(kp_local));
++	kp_local.arg = &value;
++
++	return param_get_bool(buffer, &kp_local);
++}
++
+ static int param_set_aauint(const char *val, const struct kernel_param *kp)
+ {
+ 	int error;
+-- 
+GitLab
+

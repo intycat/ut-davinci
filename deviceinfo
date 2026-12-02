@@ -1,0 +1,59 @@
+# davinci — устройство для Ubuntu Touch 24.04 (Halium 11)
+#
+# Смещения/страницы сняты с нашего Droidian boot.img (header v2), который
+# собран из того же ядра LOS 23.2 и успешно грузится на davinci.
+# Стоковый boot.img использует header v1; для ramdisk нужен v2.
+
+deviceinfo_name="Xiaomi Mi 9T / Redmi K20"
+deviceinfo_manufacturer="Xiaomi"
+deviceinfo_codename="davinci"
+deviceinfo_arch="aarch64"
+deviceinfo_halium_version="11"
+deviceinfo_ubuntu_touch_release="24.04-2.x"
+
+# system = 3584 MiB; 3072M — как у проверенного laurel_sprout, оставляет запас
+# под заголовки ext4 и sparse-образ.
+deviceinfo_system_partition_size="3072M"
+
+# --- kernel -----------------------------------------------------------------
+# В CI prepare-kernel.sh готовит локальный репозиторий с патчами и
+# подставляет сюда file://... через UT_KERNEL_SOURCE.
+deviceinfo_kernel_source="${UT_KERNEL_SOURCE:-https://github.com/intycat/android_kernel_xiaomi_sm6150}"
+deviceinfo_kernel_source_branch="${UT_KERNEL_BRANCH:-ut-halium-11}"
+deviceinfo_kernel_defconfig="vendor/sdmsteppe-perf_defconfig vendor/davinci.config halium.config"
+deviceinfo_kernel_clang_compile="true"
+deviceinfo_kernel_llvm_compile="true"
+deviceinfo_kernel_use_lld="true"
+deviceinfo_kernel_use_dtc_ext="true"
+
+# console=tty0 обязателен для UT. Остальное — стоковый cmdline davinci плюс
+# параметры, проверенные на laurel_sprout (selinux выключаем, AppArmor —
+# единственный LSM; cgroup.memory=nokmem,nosocket нужен LXC-контейнеру).
+deviceinfo_kernel_cmdline="console=tty0 console=ttyMSM0,115200n8 androidboot.hardware=qcom androidboot.console=ttyMSM0 androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=1 androidboot.usbcontroller=a600000.dwc3 earlycon=msm_geni_serial,0x880000 loop.max_part=7 cgroup.memory=nokmem,nosocket printk.devkmsg=on buildvariant=user selinux=0 androidboot.selinux=permissive systempart=/dev/disk/by-partlabel/system"
+
+# --- rootfs / dtb -----------------------------------------------------------
+deviceinfo_use_overlaystore="true"
+
+# Пути — относительно arch/arm64/boot/dts/ (так их ждут build tools).
+deviceinfo_dtb="qcom/xiaomi-sdmmagpie.dtb"
+deviceinfo_dtbo="qcom/davinci-sdmmagpie-overlay.dtbo qcom/davinci_m0a-sdmmagpie-overlay.dtbo qcom/davinci_m0b-sdmmagpie-overlay.dtbo"
+
+# --- boot image -------------------------------------------------------------
+deviceinfo_bootimg_header_version="2"
+deviceinfo_flash_pagesize="4096"
+deviceinfo_flash_offset_base="0x00000000"
+deviceinfo_flash_offset_kernel="0x00008000"
+deviceinfo_flash_offset_ramdisk="0x01000000"
+deviceinfo_flash_offset_second="0x00000000"
+deviceinfo_flash_offset_tags="0x00000100"
+deviceinfo_flash_offset_dtb="0x01f00000"
+deviceinfo_bootimg_os_version="11.0.0"
+deviceinfo_bootimg_os_patch_level="2021-06"
+
+# boot = 128 MiB (проверено на устройстве: /dev/sde48). Задаём размер, чтобы
+# build tools допадили образ и добавили AVB-footer без ключа (algorithm NONE),
+# как это делает gauguin. Сама подпись не нужна: vbmeta прошивается с
+# выключенной верификацией (flags=3; сейчас на устройстве уже лежит такой
+# vbmeta от Droidian). При установке с чистого стока vbmeta.img нужно прошить
+# отдельно (см. README, раздел «Установка»).
+deviceinfo_bootimg_partition_size="134217728"

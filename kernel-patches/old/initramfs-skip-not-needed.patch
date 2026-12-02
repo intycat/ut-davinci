@@ -1,0 +1,50 @@
+From d2cb91011eb8d908bd4b58a618a3b22d73f770bb Mon Sep 17 00:00:00 2001
+From: Nikhil Samant <nikhilsamant4@hotmail.com>
+Date: Sat, 29 Aug 2026 13:45:39 +0530
+Subject: [PATCH] init: initramfs: never skip the boot ramdisk on this A/B
+ device
+
+The bootloader appends "skip_initramfs" for a normal boot and omits it
+for recovery. Acting on it frees the boot ramdisk and jumps to Android's
+init on the dm-verity system partition, which aborts (no selinuxfs) and
+reboots to the bootloader.
+
+The Halium boot ramdisk must always run; its init script reads
+skip_initramfs back from /proc/cmdline to choose normal vs recovery
+itself. Keep the __setup handler consuming the token but stop acting on
+it.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+---
+ init/initramfs.c | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/init/initramfs.c b/init/initramfs.c
+index 33fdbdc19ad7..11b2579b9e0e 100644
+--- a/init/initramfs.c
++++ b/init/initramfs.c
+@@ -614,7 +614,20 @@ static int __init skip_initramfs_param(char *str)
+ {
+ 	if (*str)
+ 		return 0;
+-	do_skip_initramfs = 1;
++	/*
++	 * Halium/Ubuntu Touch: deliberately do NOT set do_skip_initramfs.
++	 *
++	 * On this A/B system-as-root device the bootloader appends
++	 * "skip_initramfs" for a normal boot and omits it for recovery.
++	 * Honouring it here frees the boot ramdisk and hands control to
++	 * Android's /system/bin/init on the dm-verity system partition,
++	 * which aborts (no selinuxfs) and reboots to the bootloader.
++	 *
++	 * The halium boot ramdisk must always run; its init script reads
++	 * skip_initramfs back from /proc/cmdline (which still carries it,
++	 * as that is the raw saved_command_line) to choose normal vs
++	 * recovery boot itself.
++	 */
+ 	return 1;
+ }
+ __setup("skip_initramfs", skip_initramfs_param);
+-- 
+GitLab
+

@@ -1,0 +1,49 @@
+From 071bfd41a3df5785094fcaafc14cb289cb5d2af5 Mon Sep 17 00:00:00 2001
+From: Nikhil Samant <nikhilsamant4@hotmail.com>
+Date: Sat, 29 Aug 2026 01:03:51 +0530
+Subject: [PATCH] scripts: Makefile.lib: only pass the DTC check flag the QCOM
+ dtc_ext knows
+
+The "disable noisy checks" block unconditionally appended six -Wno-*
+names to DTC_FLAGS. Only -Wno-unit_address_vs_reg is recognised by the
+older QCOM external dtc (DTC 1.4.2-Android-build); the other five were
+added in a later dtc and are already appended, guarded, by the in-tree
+"ifeq ($(DTC_EXT),)" block below. With DTC_EXT set the extra names made
+the build die with:
+
+  FATAL ERROR: Unrecognized check name "simple_bus_reg"
+
+Drop them from the unconditional list.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+---
+ scripts/Makefile.lib | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/scripts/Makefile.lib b/scripts/Makefile.lib
+index 6edf4d94332b..2d9c96666058 100644
+--- a/scripts/Makefile.lib
++++ b/scripts/Makefile.lib
+@@ -274,13 +274,13 @@ DTC ?= $(objtree)/scripts/dtc/dtc
+ DTC_FLAGS += -q
+ 
+ # Disable noisy checks by default
++# NB: only -Wno-unit_address_vs_reg is understood by the older QCOM dtc_ext
++# (DTC 1.4.2-Android-build). The remaining five check names were added in a
++# later dtc and are appended by the "ifeq ($(DTC_EXT),)" block below, which
++# already restricts them to the in-tree dtc. Listing them here too made
++# DTC_EXT builds die with: FATAL ERROR: Unrecognized check name "simple_bus_reg"
+ ifeq ($(KBUILD_ENABLE_EXTRA_GCC_CHECKS),)
+-DTC_FLAGS += -Wno-unit_address_vs_reg \
+-	-Wno-simple_bus_reg \
+-	-Wno-unit_address_format \
+-	-Wno-pci_bridge \
+-	-Wno-pci_device_bus_num \
+-	-Wno-pci_device_reg
++DTC_FLAGS += -Wno-unit_address_vs_reg
+ endif
+ 
+ ifeq ($(KBUILD_ENABLE_EXTRA_GCC_CHECKS),2)
+-- 
+GitLab
+

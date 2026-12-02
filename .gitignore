@@ -1,0 +1,13 @@
+# UBports build tools (re-cloned by build.sh)
+/build/
+
+# Toolchains, kernel clone, ramdisks (~30 GiB)
+/workdir/
+/kernel-src/
+
+# Build artifacts
+/out/
+/images/
+/ota/
+/tmp_mount/
+/ramdisk-recovery.img

@@ -1,0 +1,74 @@
+From ab43a6c15ce605031c02d4720bb4cf481af8850c Mon Sep 17 00:00:00 2001
+From: Al Viro <viro@zeniv.linux.org.uk>
+Date: Wed, 10 Apr 2019 14:43:44 -0400
+Subject: [PATCH] BACKPORT: new inode method: ->free_inode()
+
+A lot of ->destroy_inode() instances end with call_rcu() of a callback
+that does RCU-delayed part of freeing.  Introduce a new method for
+doing just that, with saner signature.
+
+Signed-off-by: Al Viro <viro@zeniv.linux.org.uk>
+(cherry picked from commit ec9f0ee2ea5a926c02ea8c9778756e27e51993a9)
+[Josh Law: fs/inode.c and include/linux/fs.h changes already present
+ in this 4.14 tree; only Documentation/filesystems/porting updated]
+Signed-off-by: Josh Law <objecting@objecting.org>
+---
+ Documentation/filesystems/porting | 35 +++++++++++++++++++++++++++----
+ 1 file changed, 31 insertions(+), 4 deletions(-)
+
+diff --git a/Documentation/filesystems/porting b/Documentation/filesystems/porting
+index bc34d7dd253e..016b19b29a8d 100644
+--- a/Documentation/filesystems/porting
++++ b/Documentation/filesystems/porting
+@@ -501,10 +501,6 @@ in your dentry operations instead.
+ 	is non-NULL.  Note that link body isn't available anymore, so if you need it,
+ 	store it as cookie.
+ --
+-[mandatory]
+-	__fd_install() & fd_install() can now sleep. Callers should not
+-	hold a spinlock	or other resources that do not allow a schedule.
+---
+ [mandatory]
+ 	any symlink that might use page_follow_link_light/page_put_link() must
+ 	have inode_nohighmem(inode) called before anything might start playing with
+@@ -607,6 +603,37 @@ in your dentry operations instead.
+ 	to specify the fields and sync type requested by statx.  Filesystems not
+ 	supporting any statx-specific features may ignore the new arguments.
+ --
++[mandatory]
++	->atomic_open() calling conventions have changed.  Gone is int *opened,
++	along with FILE_OPENED/FILE_CREATED.  In place of those we have
++	FMODE_OPENED/FMODE_CREATED, set in file->f_mode.  Additionally, return
++	value for 'called finish_no_open(), open it yourself' case has become
++	0, not 1.  Since finish_no_open() itself is returning 0 now, that part
++	does not need any changes in ->atomic_open() instances.
++--
++[mandatory]
++	alloc_file() has become static now; two wrappers are to be used instead.
++	alloc_file_pseudo(inode, vfsmount, name, flags, ops) is for the cases
++	when dentry needs to be created; that's the majority of old alloc_file()
++	users.  Calling conventions: on success a reference to new struct file
++	is returned and callers reference to inode is subsumed by that.  On
++	failure, ERR_PTR() is returned and no caller's references are affected,
++	so the caller needs to drop the inode reference it held.
++	alloc_file_clone(file, flags, ops) does not affect any caller's references.
++	On success you get a new struct file sharing the mount/dentry with the
++	original, on failure - ERR_PTR().
++--
++[mandatory]
++	DCACHE_RCUACCESS is gone; having an RCU delay on dentry freeing is the
++	default.  DCACHE_NORCU opts out, and only d_alloc_pseudo() has any
++	business doing so.
++--
++[mandatory]
++
++	[should've been added in 2016] stale comment in finish_open()
++	nonwithstanding, failure exits in ->atomic_open() instances should
++	*NOT* fput() the file, no matter what.  Everything is handled by the
++	caller.
+ [recommended]
+ 	->lookup() instances doing an equivalent of
+ 		if (IS_ERR(inode))
+-- 
+GitLab
+

@@ -1,0 +1,91 @@
+name: build
+
+# Ubuntu Touch 24.04 (Halium 11) for Xiaomi davinci.
+#
+# Manual run. By default builds only kernel + boot.img + dtbo.img + vbmeta.img
+# (~30-40 min). Set "full" to also produce system.img (rootfs, ~1 h).
+#
+# The kernel comes from LineageOS 23.2 with the patch series in
+# kernel-patches/ applied by scripts/prepare-kernel.sh.
+
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Also build system.img (rootfs, ~1 h)"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  UT_KERNEL_BRANCH: ut-halium-11
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/lib/jvm \
+            /opt/hostedtoolcache
+          sudo apt-get -qq clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ca-certificates cpio curl fakeroot flex git \
+            kmod libelf-dev libssl-dev libtinfo5 lz4 pahole libbpf-dev \
+            python2 python3 sudo unzip wget xz-utils zstd img2simg
+          sudo ln -sf python2 /usr/bin/python
+          python --version
+          img2simg 2>&1 | head -1 || true
+
+      - name: Prepare patched kernel
+        run: ./scripts/prepare-kernel.sh
+
+      - name: Build kernel, boot.img and dtbo.img
+        run: ./build.sh -k
+        env:
+          UT_KERNEL_SOURCE: file://${{ github.workspace }}/kernel-src
+
+      - name: Collect boot artifacts
+        run: |
+          mkdir -p out
+          cp -v workdir/tmp/partitions/*.img out/
+          python3 workdir/downloads/avb/avbtool make_vbmeta_image \
+            --flags 3 --padding_size 4096 --output out/vbmeta.img
+          ls -l out/
+
+      - name: Build rootfs and system.img
+        if: ${{ inputs.full }}
+        run: |
+          ./build.sh
+          ./build/prepare-fake-ota.sh out/device_davinci.tar.xz ota
+          ./build/system-image-from-ota.sh ota/ubuntu_command out
+          ls -l out/
+        env:
+          UT_KERNEL_SOURCE: file://${{ github.workspace }}/kernel-src
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-davinci-images
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
