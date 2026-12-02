@@ -34,7 +34,15 @@
 ```
 
 Скрипт создаёт ветку `ut-halium-11` с 8 патчами и `halium.config`.
-CI передаёт её в build tools через `UT_KERNEL_SOURCE=file://.../kernel-src`.
+`build.sh` сам подхватывает `kernel-src/` (через `UT_KERNEL_SOURCE=file://...`),
+поэтому локально достаточно:
+
+```sh
+./scripts/prepare-kernel.sh
+./build.sh -k
+```
+
+В CI ровно то же самое, но `UT_KERNEL_SOURCE` выставляется явно.
 
 ## Запуск CI
 
