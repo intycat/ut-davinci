@@ -2,8 +2,10 @@ name: build
 
 # Ubuntu Touch 24.04 (Halium 11) for Xiaomi davinci.
 #
-# Manual run. By default builds only kernel + boot.img + dtbo.img + vbmeta.img
-# (~30-40 min). Set "full" to also produce system.img (rootfs, ~1 h).
+# By default builds only kernel + boot.img + dtbo.img + vbmeta.img (~30-40 min).
+# Set "full" on a manual run, or push a tag ending in "-full" (e.g.
+# v0.2.0-full), to also produce system.img (rootfs, ~1 h). The tag form works
+# without a GitHub API token for workflow_dispatch.
 #
 # The kernel comes from LineageOS 23.2 with the patch series in
 # kernel-patches/ applied by scripts/prepare-kernel.sh.
@@ -92,7 +94,7 @@ jobs:
           ls -l out/
 
       - name: Build rootfs and system.img
-        if: ${{ inputs.full }}
+        if: ${{ inputs.full || endsWith(github.ref_name, '-full') }}
         run: |
           ./build.sh
           ./build/prepare-fake-ota.sh out/device_davinci.tar.xz ota
