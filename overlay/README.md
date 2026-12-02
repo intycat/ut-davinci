@@ -1,15 +1,23 @@
 # overlay
 
-Файлы отсюда попадают в `system/opt/halium-overlay/` device-тарбола и на
-устройстве bind-mount'ятся поверх `/`. Пути внутри — как от корня:
+При `deviceinfo_use_overlaystore="true"` (наш случай) build tools переносят
+всё из `overlay/system/` в `system/opt/halium-overlay/` device-тарбола. На
+устройстве `mount-halium-overlay` обходит `/opt/halium-overlay/` и
+bind-mount'ит каждый файл поверх `/`:
 
 ```
 overlay/system/etc/deviceinfo/devices/davinci.yaml
   -> /opt/halium-overlay/etc/deviceinfo/devices/davinci.yaml
+  -> bind-mount поверх /etc/deviceinfo/devices/davinci.yaml
 ```
 
-Цель bind-mount'а должна существовать в rootfs, иначе файл молча
-проигнорируется.
+Правила (те же, что у laurel_sprout, см. их DEVELOPMENT.md):
+
+| Маркер в каталоге | Поведение |
+|---|---|
+| `.halium-overlay-dir` | каталог мержится overlayfs: файлы из оверлея побеждают, новые файлы и подкаталоги добавляются |
+| `.halium-override-dir` | каталог заменяется целиком |
+| нет маркера | каждый файл bind-mount'ится отдельно, **цель должна уже существовать**, иначе файл молча игнорируется |
 
 ## Что уже лежит
 

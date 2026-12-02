@@ -60,7 +60,26 @@ jobs:
         run: ./scripts/prepare-kernel.sh
 
       - name: Build kernel, boot.img and dtbo.img
-        run: ./build.sh -k
+        run: |
+          set +e
+          ./build.sh -k 2>&1 | tee /tmp/build.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            {
+              echo "## build.sh -k failed (rc=$rc)"
+              echo '```'
+              tail -n 80 /tmp/build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            # One multiline annotation with the log tail; annotations are
+            # readable without authentication through the check-runs API, which
+            # makes remote debugging of a failed run possible.
+            msg=$(tail -n 60 /tmp/build.log \
+              | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
+              | awk '{printf "%s%%0A", $0}')
+            echo "::error title=build.sh -k failed (rc=$rc)::${msg}"
+            exit "$rc"
+          fi
         env:
           UT_KERNEL_SOURCE: file://${{ github.workspace }}/kernel-src
 
