@@ -76,7 +76,17 @@ fastboot flash vbmeta vbmeta.img      # AVB off (flags=3)
 fastboot flash boot   boot.img
 fastboot flash dtbo   dtbo.img        # опционально
 fastboot flash system system.img
-fastboot -w                           # стирает userdata (LVM Droidian)
+fastboot erase userdata               # стирает LVM Droidian
+```
+
+`erase userdata` достаточно: halium-init при первой загрузке видит нулевой
+начало раздела и сам делает `mke2fs -t ext4` (проверено по скрипту
+`mountroot` в `initrd.img-touch-arm64`). Оставлять LVM нельзя — init не
+сможет смонтировать PV как ext4 и не разметит userdata. Если `erase` на
+davinci не зануляет раздел, fallback:
+
+```sh
+fastboot format:ext4 userdata
 ```
 
 `vbmeta.img` собирается из `avbtool make_vbmeta_image --flags 3
