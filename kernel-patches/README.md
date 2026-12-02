@@ -3,7 +3,7 @@
 База: `LineageOS/android_kernel_xiaomi_sm6150`, ветка `lineage-23.2`
 (4.14.357-openela). Проверено на чистом `git clone --depth 1` этой ветки:
 `./apply.sh` (он же вызывается из `scripts/prepare-kernel.sh`) применяет все
-8 патчей через `git am` без конфликтов.
+9 патчей через `git am` без конфликтов.
 
 ## Серия
 
@@ -17,9 +17,19 @@
 | 06 | `06-apparmor-network-socket.patch` | сетевая и socket-медиация | конфайнмент приложений UT |
 | 07 | `07-apparmor-hash-hex.patch` | функции печати hash в hex | часть серии network mediation |
 | 08 | `08-apparmor-af-unix.patch` | af_unix медиация | конфайнмент приложений UT |
+| 09 | `09-hostldflags-env.patch` | не выбрасывает `HOSTLDFLAGS` из окружения | host-tools линкуются через `ld.lld` из clang-prebuilt, а не системный `ld`, которого нет в sandbox `PATH` на x86_64 |
 
 Источник: `ubports/porting/community-ports/android11/xiaomi-mi-a3/kernel-xiaomi-laurel_sprout`,
 ветка `halium-11` — проверенный порт на том же ядре.
+
+Патч 09 — не из laurel, а наш: build tools при `deviceinfo_kernel_llvm_compile=true`
+создают sandbox `PATH` без `gcc`/`ld` и рассчитывают, что clang сам найдёт
+`ld.lld` через `HOSTLDFLAGS="-fuse-ld=lld --rtlib=compiler-rt"`. В 4.14
+`HOSTLDFLAGS :=` затирает это значение, поэтому на x86_64-раннере сборка
+падает на `scripts/basic/fixdep` (`Executable "ld" doesn't exist!`). На
+aarch64-раннере UBports та же сборка работает, потому что там в sandbox
+добавлены `gcc g++ as ld` и `HOSTCC=gcc`; наш патч чинит x86_64-путь, не
+меняя поведение для laurel/UBports CI.
 
 ## Что НЕ нужно
 

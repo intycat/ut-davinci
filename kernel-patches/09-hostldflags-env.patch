@@ -1,0 +1,35 @@
+From 06f0f82588d82de2744632b984b78eec9baafc5b Mon Sep 17 00:00:00 2001
+From: davinci UT <davinci-ut@local>
+Date: Wed, 2 Dec 2026 12:53:36 +0500
+Subject: [PATCH] kbuild: keep HOSTLDFLAGS provided by the environment
+
+HOSTLDFLAGS is assigned with :=, which throws away the value exported by
+the build scripts. The Halium/Android build tools rely on passing
+-fuse-ld=lld --rtlib=compiler-rt this way so that host tools are linked
+by the clang prebuilt instead of a system "ld" that is not part of the
+sandboxed PATH on x86_64 hosts.
+
+Append to the environment value instead of replacing it. An empty
+environment value keeps the old behaviour exactly.
+---
+ Makefile | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/Makefile b/Makefile
+index fa50a38a6..9d16040d9 100644
+--- a/Makefile
++++ b/Makefile
+@@ -378,7 +378,9 @@ endif
+ HOSTCFLAGS   := -Wall -Wmissing-prototypes -Wstrict-prototypes -O2 \
+ 		-fomit-frame-pointer -std=gnu89 $(HOST_LFS_CFLAGS)
+ HOSTCXXFLAGS := -O2 $(HOST_LFS_CFLAGS)
+-HOSTLDFLAGS  := $(HOST_LFS_LDFLAGS)
++# Keep HOSTLDFLAGS supplied by the environment (e.g. -fuse-ld=lld from the
++# Android/Halium build scripts) instead of discarding it.
++HOSTLDFLAGS  += $(HOST_LFS_LDFLAGS)
+ HOST_LOADLIBES := $(HOST_LFS_LIBS)
+ 
+ ifeq ($(shell $(HOSTCC) -v 2>&1 | grep -c "clang version"), 1)
+-- 
+2.56.0
+

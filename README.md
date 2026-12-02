@@ -33,7 +33,7 @@
 ./scripts/prepare-kernel.sh          # клонирует ядро в kernel-src/, применяет патчи
 ```
 
-Скрипт создаёт ветку `ut-halium-11` с 8 патчами и `halium.config`.
+Скрипт создаёт ветку `ut-halium-11` с 9 патчами и `halium.config`.
 `build.sh` сам подхватывает `kernel-src/` (через `UT_KERNEL_SOURCE=file://...`),
 поэтому локально достаточно:
 

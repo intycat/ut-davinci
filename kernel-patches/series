@@ -6,3 +6,4 @@
 06-apparmor-network-socket.patch
 07-apparmor-hash-hex.patch
 08-apparmor-af-unix.patch
+09-hostldflags-env.patch
